@@ -126,6 +126,8 @@ def item_label(item):
         source = f"{repo}:{item[repo]}/{item.get('file', '')}"
     elif "civitai" in item:
         source = f"civitai:{item['civitai']}"
+        if item.get("civitai_file"):
+            source += f"/{item['civitai_file']}"
     else:
         source = item.get("url") or item.get("gdrive") or item.get("name") or json.dumps(item, sort_keys=True)
     return f"[{item['variant']}] {source}" if item.get("variant") else source

@@ -117,10 +117,11 @@ be used as comments.)
 
 - **Sources** (models and workflows): exactly one per item among `hf` (+ `file`, and
   optionally `revision`), `github` (public repository `owner/repo` or its URL, + `file`, and
-  optionally `revision`: branch, tag or commit), `civitai` (version id, uses `CIVITAI_TOKEN`)
-  or `url`. With `github`, only the file is downloaded, without cloning the repository (Git
-  LFS included). `name` sets the local file name. It is required for `civitai` and `url`, and
-  defaults to the name of `file` for `hf` and `github`.
+  optionally `revision`: branch, tag or commit), `civitai` (version id, uses `CIVITAI_TOKEN`;
+  the version's primary file, or with `civitai_file` another of its files) or `url`. With
+  `github`, only the file is downloaded, without cloning the repository (Git LFS included).
+  `name` sets the local file name. It is required for `civitai` and `url`, and defaults to the
+  name of `file` for `hf` and `github`.
 - **Destinations**: models in the folders of their type as ComfyUI sees them,
   `extra_model_paths.yaml` included (see below); custom nodes in `custom_nodes/` (or in
   `COMFY_PROFILES_NODES_STORE`, then linked in `custom_nodes/`); workflows in

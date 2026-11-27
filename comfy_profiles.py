@@ -447,6 +447,8 @@ def source_of(item, where):
                              where=where, source=found[0]))
     if found[0] == "github":
         github_repo(item["github"], where)
+    if item.get("civitai_file") and found[0] != "civitai":
+        raise ConfigError(t("{where}: 'civitai_file' only goes with a 'civitai' source", where=where))
     return found[0]
 
 
@@ -539,7 +541,8 @@ def describe_source(item):
         rev = f"@{item['revision']}" if item.get("revision") else ""
         return f"github:{github_repo(item['github'])}{rev}/{item['file']}"
     if "civitai" in item:
-        return f"civitai:{item['civitai']}"
+        file_id = f"/{item['civitai_file']}" if item.get("civitai_file") else ""
+        return f"civitai:{item['civitai']}{file_id}"
     return item["url"]
 
 
@@ -821,11 +824,9 @@ def fetch(item, dest, paths):
         finally:
             shutil.rmtree(work, ignore_errors=True)
     elif "civitai" in item:
-        url = f"https://civitai.com/api/download/models/{item['civitai']}"
         # Token as a parameter rather than a header: CivitAI redirects to an S3 storage that
         # rejects an Authorization header on top of its own signature.
-        token = os.environ.get("CIVITAI_TOKEN")
-        fetch_url(f"{url}?token={token}" if token else url, dest)
+        fetch_url(civitai_download_url(item, os.environ.get("CIVITAI_TOKEN")), dest)
     elif "github" in item:
         fetch_url(github_file_url(item), dest)
     else:
@@ -2526,18 +2527,34 @@ def hf_sizes(repo, revision, files):
             for e in entries}
 
 
-def civitai_size(version_id):
+def civitai_download_url(item, token=None):
+    """Download URL of a CivitAI item: the version's primary file, or its file civitai_file."""
+    params = {}
+    if item.get("civitai_file"):
+        params["fileId"] = item["civitai_file"]
+    if token:
+        params["token"] = token
+    url = f"https://civitai.com/api/download/models/{item['civitai']}"
+    return f"{url}?{urllib.parse.urlencode(params)}" if params else url
+
+
+def civitai_size(version_id, file_id=None):
     """(size, sha256 or None) of the file served by /api/download/models/<id>: the primary
-    file."""
+    file, or the file file_id of the version."""
     token = os.environ.get("CIVITAI_TOKEN")
     url = f"https://civitai.com/api/v1/model-versions/{version_id}"
     data = http_json(f"{url}?token={token}" if token else url)
     files = data.get("files") or []
-    primary = next((f for f in files if f.get("primary")), files[0] if files else None)
-    if not primary or primary.get("sizeKB") is None:
+    if file_id:
+        chosen = next((f for f in files if str(f.get("id")) == str(file_id)), None)
+        if not chosen:
+            raise LookupError(t("no file {file_id} in this version", file_id=file_id))
+    else:
+        chosen = next((f for f in files if f.get("primary")), files[0] if files else None)
+    if not chosen or chosen.get("sizeKB") is None:
         raise LookupError(t("no file in this version"))
-    sha256 = (primary.get("hashes") or {}).get("SHA256")
-    return round(primary["sizeKB"] * 1024), sha256.lower() if sha256 else None
+    sha256 = (chosen.get("hashes") or {}).get("SHA256")
+    return round(chosen["sizeKB"] * 1024), sha256.lower() if sha256 else None
 
 
 def url_size(url):
@@ -2586,7 +2603,7 @@ def fetch_sizes(items):
             continue
         try:
             if source == "civitai":
-                set_size(item, *civitai_size(item["civitai"]))
+                set_size(item, *civitai_size(item["civitai"], item.get("civitai_file")))
             else:
                 set_size(item, url_size(github_file_url(item) if source == "github" else item["url"]))
         except Exception as e:

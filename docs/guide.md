@@ -174,7 +174,7 @@ added (`loras/styles`). Then exactly one source:
 | Source | Keys | Example |
 |---|---|---|
 | Hugging Face | `hf` (repository), `file` (path in the repository), optional `revision` | `{"hf": "Comfy-Org/Krea-2", "file": "vae/qwen_image_vae.safetensors"}` |
-| CivitAI | `civitai` (the **version** id, in the page URL `?modelVersionId=`), `name` | `{"civitai": 123456, "name": "lora.safetensors"}` |
+| CivitAI | `civitai` (the **version** id, in the page URL `?modelVersionId=`), `name`; optional `civitai_file`: id of another file of the version than its primary file (`fileId=` in that file's download link) | `{"civitai": 123456, "name": "lora.safetensors"}` |
 | GitHub | `github` (repository), `file`, optional `revision` | `{"github": "madebyollin/taehv", "file": "safetensors/taeh3.safetensors"}` |
 | URL | `url`, `name` | `{"url": "https://example.com/4x.pth", "name": "4x.pth"}` |
 

@@ -69,6 +69,7 @@
         "hf": {"type": "string", "description": "Hugging Face repository (org/repo), with file."},
         "github": {"type": "string", "description": "Public GitHub repository (owner/repo or its URL), with file. Only the file is downloaded."},
         "civitai": {"type": ["integer", "string"], "pattern": "^[0-9]+$", "description": "VERSION id of a CivitAI model (CIVITAI_TOKEN), with name."},
+        "civitai_file": {"type": ["integer", "string"], "pattern": "^[0-9]+$", "description": "Id of a file of the CivitAI version (fileId in its download URL), with civitai: to install a file other than the version's primary file."},
         "url": {"type": "string", "description": "Direct URL, with name."},
         "file": {"type": "string", "description": "Path of the file in the repository (hf, github)."},
         "revision": {"type": "string", "description": "Branch, tag or commit (hf, github)."},
