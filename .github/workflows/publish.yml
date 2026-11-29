@@ -1,5 +1,6 @@
-# Publishes the pyproject.toml version to the Comfy Registry. Manual only: needs a publisher on
-# https://registry.comfy.org and its token in the REGISTRY_ACCESS_TOKEN secret.
+# Publishes the pyproject.toml version to the Comfy Registry, on every push to main that changes
+# pyproject.toml, or by hand (workflow_dispatch). Needs a publisher on https://registry.comfy.org
+# and its token in the REGISTRY_ACCESS_TOKEN secret.
 name: Publish to Comfy registry
 
 on:

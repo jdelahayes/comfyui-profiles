@@ -503,9 +503,10 @@ ENV COMFY_PROFILES_SEED=/opt/profiles.json
 ## Publishing to the Comfy Registry
 
 `pyproject.toml` describes the node for the [Comfy Registry](https://registry.comfy.org). The
-**Publish to Comfy registry** workflow (manual) publishes the `pyproject.toml` version; it
-needs a publisher on the registry (`PublisherId`) and its token in the `REGISTRY_ACCESS_TOKEN`
-secret. Remember to align `version` with the git tag.
+**Publish to Comfy registry** workflow publishes the `pyproject.toml` version on every push to
+`main` that changes `pyproject.toml` (or by hand, from the Actions tab); it needs a publisher on
+the registry (`PublisherId`) and its token in the `REGISTRY_ACCESS_TOKEN` secret. Remember to
+align `version` with the git tag.
 
 ## License
 
