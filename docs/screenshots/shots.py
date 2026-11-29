@@ -176,7 +176,13 @@ with sync_playwright() as p:
         page.wait_for_selector(".cprof .downloads", timeout=60000)
         page.wait_for_timeout(9000)
         shot_from(page, panel, page.get_by_role("button", name="Sync (1)"), "panel-downloads")
-        page.get_by_role("button", name="Stop").first.click()
-        page.wait_for_timeout(4000)
+        panel.get_by_role("button", name="Stop", exact=True).click()
+        # The interrupted downloads keep their .part; wait for the job to really end.
+        for _ in range(60):
+            if not page.request.get(URL + "comfy-profiles/sync").json()["running"]:
+                break
+            page.wait_for_timeout(1000)
+        else:
+            raise SystemExit("the sync did not stop")
         b.close()
 

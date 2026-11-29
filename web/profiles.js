@@ -1832,10 +1832,11 @@ class ProfilesPanel {
       extra && el("span", { class: "muted" }, extra));
     return el("div", { style: "display:flex;flex-direction:column;gap:8px" },
       el("h3", {}, t("Uninstall: {names}", { names: profiles.join(", ") })),
-      plan.extends.length > 0 && el("label", { class: "bar", style: "cursor:pointer" },
+      // nowrap and a span: a long label wraps next to the checkbox instead of under it.
+      plan.extends.length > 0 && el("label", { class: "field", style: "flex-wrap:nowrap" },
         el("input", { type: "checkbox", checked: withExtends,
                       onchange: (e) => this.prepareUninstall(profiles, e.target.checked) }),
-        t("Include the inherited profiles ({names})", { names: plan.extends.join(", ") })),
+        el("span", {}, t("Include the inherited profiles ({names})", { names: plan.extends.join(", ") }))),
       plan.extends.length > 0 && !withExtends && el("div", { class: "muted" },
         t("Only the items of these profiles themselves are removed; inherited profiles stay installed.")),
       plan.remove.length
