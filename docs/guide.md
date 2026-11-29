@@ -80,7 +80,9 @@ file. To install one of them:
    throughput, size on hover), waiting, done or failed, and a summary above it.
 5. The card turns green: the profile is installed.
 
-![Dry-run of two profiles](images/panel-dryrun.png)
+![Dry-run of a profile](images/panel-dryrun.png)
+
+![Downloads during a sync](images/panel-downloads.png)
 
 New **models** are visible in ComfyUI right away (refresh the node lists with `R` if needed).
 New **custom nodes** only load after a restart: click **Restart ComfyUI**.
@@ -90,6 +92,8 @@ title: **On disk, outside the profiles** lists the models, custom nodes and work
 profile of the file declares, with their size and path (read-only: nothing is deleted from
 there). Sort by size to spot the big leftovers, and *installed by the manager* for what a
 profile removed from the file left behind.
+
+![On disk, outside the profiles](images/panel-orphans.png)
 
 Color code of the cards:
 
@@ -259,8 +263,8 @@ command line, `COMFY_PROFILES`, `extends`, Workflow profiles node):
 | `krea2-turbo[]` | only the common items |
 
 In the panel, a profile with variants keeps **one card**, with one chip per variant (its
-state color, ★ for the default variant; its size on hover). Click the chips the card's buttons apply
-to. With none ticked (the starting point), they apply to the **whole profile**: all its
+state color, ★ for the default variant; its size on hover). Click the chips the card's
+buttons apply to. With none ticked (the starting point), they apply to the **whole profile**: all its
 variants are installed, or uninstalled along with its common items. With one or several
 ticked, they only apply to those variants. Same for the Sync, Dry-run, Update and Uninstall
 buttons under the list, for a checked profile.
@@ -310,10 +314,13 @@ To let comfyui-profiles remove items that were there before (copied by hand, for
 
 ### Filters
 
-The text field searches the profile names and their items (a model or custom node name). The
-legend chips (*installed*, *partially installed*, *not installed*, *not managed*) are filters
-too: click them to show only those profiles. **Show final profiles only** hides the base
-profiles (`*-common`), installed along with the others anyway.
+The text field searches the profile names and their items (a model or custom node name);
+**Names only** restricts it to the profile names. The legend chips (*installed*, *partially
+installed*, *not installed*, *not managed*) are filters too: click them to show only those
+profiles. **Final profiles** hides the base profiles (`*-common`), installed along with the
+others anyway; its option also keeps those only extended by a grouping profile (such as
+`minimax-h3-all`). The filters are remembered in the browser, and a ticked profile always
+stays visible.
 
 ### Settings
 

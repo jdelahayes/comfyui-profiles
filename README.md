@@ -94,6 +94,7 @@ compares it again, ✕ forgets it.
         {"type": "loras", "hf": "org/repo", "file": "path/in/the/repo.safetensors"},
         {"type": "loras", "hf": "org/repo", "file": "x.safetensors", "revision": "main", "name": "renamed.safetensors"},
         {"type": "checkpoints", "civitai": 123456, "name": "my_model.safetensors"},   // model VERSION id
+        {"type": "vae", "civitai": 123456, "civitai_file": 98765, "name": "my_vae.safetensors"},  // another file of the version
         {"type": "vae", "github": "https://github.com/madebyollin/taehv.git", "file": "safetensors/taeh3.safetensors"},  // a single file of the repo
         {"type": "upscale_models", "url": "https://example.com/4x.pth", "name": "4x.pth"}
       ],
@@ -147,6 +148,8 @@ be used as comments.)
   file (or delete the folder). To protect the content of a public link, encrypt the zip
   (7-Zip: zip format, AES-256 encryption) with the `GDRIVE_ZIP_PASSWORD` password. Encryption
   is detected automatically; an unencrypted zip is extracted without a password.
+- **Written by `sizes`**: `size` (per item, and per profile or per variant) and `sha256` (models
+  from Hugging Face or CivitAI). Do not write them by hand: **Recalculate sizes** fills them.
 - An unknown key (typo) makes the command fail before any action.
 
 ### Variants
@@ -339,16 +342,17 @@ missing message stays in English.
 - Profile list: description, size, `extends`, *startup* badge for those of `COMFY_PROFILES`.
   A folded card is compact: description on one line, `extends` only once unfolded.
   A profile with variants keeps a single card, with one chip per variant next to its name
-  (state color, ★ for the default variant; its size on hover): the ticked variants are those the card's buttons, and the
-  buttons under the list for a checked profile, apply to (`krea2-raw[int8,bf16]`). None is
+  (state color, ★ for the default variant; its size on hover): the ticked variants are those
+  the card's buttons, and the buttons under the list for a checked profile, apply to
+  (`krea2-raw[int8,bf16]`). None is
   ticked at first: these buttons then apply to the whole profile, all its variants included
   (installing, or uninstalling with its common items). A ticked variant is
   outlined, with a download icon if it is not fully installed. Its details group the items by
   variant.
   For a profile that is not fully installed, a blue *… to download* badge gives the size of the
   missing files that installing it would add (`extends` included; custom nodes and pip
-  packages are not counted). The background color gives the state: green installed
-  (everything is there, `extends` included), orange partial, neutral not installed. Only the
+  packages are not counted). The color gives the state: green installed (everything is
+  there, `extends` included), yellow partial, neutral not installed. Only the
   profile's own items count for "partial", not the inherited ones; a profile that only groups
   other profiles is judged on their items outside the base they all share (for
   `minimax-h3-all[bf16]`: the fl2va and ref2va models, not `minimax-h3-common[bf16]`).
@@ -365,7 +369,8 @@ missing message stays in English.
   source) and an icon that opens its source (Hugging Face, GitHub, CivitAI, Google Drive, PyPI
   or the URL).
 - Sync, dry-run, update (see [Update](#update)) or uninstall of the checked profiles, with a
-  **Downloads** table (one progress bar per file) and live logs, hidden until **Show the log**. One action at a time; **Stop** interrupts it (the current clone is abandoned without
+  **Downloads** table (one progress bar per file) and live logs, hidden until **Show the
+  log**. One action at a time; **Stop** interrupts it (the current clone is abandoned without
   leaving an incomplete folder; downloads keep their `.part`, see [Downloads](#downloads)).
 - **This workflow** section: profiles declared by the open workflow, or the offer to add the
   node, and the dialog checking the workflow's models: see [Workflow profiles](#workflow-profiles).
@@ -377,8 +382,8 @@ missing message stays in English.
   nodes and workflows present on disk that no profile of the file declares, all variants
   included (`comfy_profiles.py orphans`), models grouped by root folder (folded, with their
   total; the filter unfolds them): size, date, path to copy, *installed by the manager*
-  for what a profile since removed left behind; empty folders are not shown. A model folder without any file
-  of a profile counts as one item; previews and `.civitai.info`-like annexes are ignored.
+  for what a profile since removed left behind; empty folders are not shown. A model folder
+  without any file of a profile counts as one item; previews and `.civitai.info`-like annexes are ignored.
   Read-only.
 - **HF** / **CivitAI** badges under the title: whether each token is found; a click explains
   how to set it (see [Secrets](#secrets)).
@@ -443,8 +448,8 @@ COMFY_PROFILES=krea2,flux2-klein-9b python custom_nodes/comfyui-profiles/comfy_p
 
 `sizes` only queries the files without a size, or the models without a `sha256` their source
 gives (`--force`: all of them), and keeps the file's formatting. It then lists the files
-installed in several places (same `sha256`, different `<type>/<name>`). `--env` takes `HF_TOKEN` / `CIVITAI_TOKEN` from a `.env` file when they
-are not in the environment. It also works outside any ComfyUI with `--config`, for instance on
+installed in several places (same `sha256`, different `<type>/<name>`). `--env` takes
+`HF_TOKEN` / `CIVITAI_TOKEN` from a `.env` file when they are not in the environment. It also works outside any ComfyUI with `--config`, for instance on
 the `profiles.json` of a repository.
 
 ## Environment variables
@@ -458,6 +463,7 @@ the `profiles.json` of a repository.
 | `COMFY_PROFILES_READONLY` | `1`: read-only panel | — |
 | `COMFY_HOME` | ComfyUI folder (command line) | the ComfyUI this repository is in |
 | `COMFY_MODELS_DIR`, `COMFY_CUSTOM_NODES_DIR`, `COMFY_USER_DIR` | ComfyUI paths (passed by the panel) | under `COMFY_HOME` |
+| `COMFY_DATA_DIRS` | ComfyUI's input, output and temp folders, as JSON, never scanned as models by `orphans` (passed by the panel) | `input/`, `output/`, `temp/` under `COMFY_HOME` |
 | `COMFY_MODEL_FOLDERS` | folders of each model type, as JSON (passed by the panel) | default folders + `extra_model_paths.yaml` |
 | `COMFY_EXTRA_MODEL_PATHS` | other `extra_model_paths` files (separated by `:`), like `--extra-model-paths-config` (command line) | — |
 | `HF_TOKEN`, `CIVITAI_TOKEN` | authenticated downloads | — |
@@ -474,15 +480,15 @@ Tokens and passwords: see [Secrets](#secrets).
 The panel neither asks for nor stores any secret: `HF_TOKEN` (or `hf auth login`),
 `CIVITAI_TOKEN` and `GDRIVE_ZIP_PASSWORD` are read from the environment of the ComfyUI server,
 so they must be set before ComfyUI starts. The **HF** / **CivitAI** badges under the panel's
-title show whether each token is found, and a click explains how to set it. Examples of `.env` files and launchers for Linux,
-Windows (portable, PowerShell, Desktop) and Docker: [user guide, section 8](docs/guide.md#8-secrets-tokens-and-passwords).
+title show whether each token is found, and a click explains how to set it. Examples of
+`.env` files and launchers for Linux, Windows (portable, PowerShell, Desktop) and Docker: [user guide, section 8](docs/guide.md#8-secrets-tokens-and-passwords).
 
 ## Integration in a Docker image
 
 The minimum:
 
 ```dockerfile
-RUN git clone --branch v0.8.0 --depth 1 https://github.com/jdelahayes/comfyui-profiles.git \
+RUN git clone --branch v0.15.0 --depth 1 https://github.com/jdelahayes/comfyui-profiles.git \
       "${COMFY_HOME}/custom_nodes/comfyui-profiles"
 COPY profiles.json /opt/profiles.json
 ENV COMFY_PROFILES_SEED=/opt/profiles.json
