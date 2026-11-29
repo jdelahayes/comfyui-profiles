@@ -184,6 +184,23 @@ added (`loras/styles`). Then exactly one source:
 
 `name` sets the local file name. It is required for CivitAI and URLs.
 
+**A CivitAI version with several files.** A model version on CivitAI can hold several files:
+the model itself (its *primary* file), and sometimes a pruned and a full version, fp16 and fp32,
+a separate VAE, a ZIP of embeddings… `civitai` alone downloads the primary file. For another
+one, add `civitai_file`, the **id of that file**:
+
+```json
+"models": [
+  {"type": "checkpoints", "civitai": 123456, "name": "my_model.safetensors"},
+  {"type": "vae", "civitai": 123456, "civitai_file": 98765, "name": "my_model_vae.safetensors"}
+]
+```
+
+To find the id, open `https://civitai.com/api/v1/model-versions/<version id>` in a browser:
+each entry of `files` gives its `id`, its `name` and its size. It is also the `fileId=` of that
+file's download link. **Recalculate sizes** then checks that the file exists in the version, and
+writes its size and `sha256`.
+
 **4. Workflows and pip packages** (optional):
 
 ```json
@@ -689,6 +706,7 @@ in clear. For a complete example (Docker image, RunPod template, secrets, sync a
 | Symptom | Cause and fix |
 |---|---|
 | `HTTP 401` or `403` on a Hugging Face file | gated repository: accept the license on the model page, and set `HF_TOKEN` (or `hf auth login`) before starting ComfyUI |
+| `no file … in this version` (Recalculate sizes) | `civitai_file` is not the id of a file of the `civitai` version: check `files` in `https://civitai.com/api/v1/model-versions/<version id>` |
 | CivitAI download refused (`HTTP 401` or `403`) | `CIVITAI_TOKEN` missing or wrong; also check that `civitai` is a model **version** id |
 | `Drive zip … is encrypted: password expected in GDRIVE_ZIP_PASSWORD` | set `GDRIVE_ZIP_PASSWORD`, then restart ComfyUI |
 | A token was added but the panel does not see it | the variables are read when ComfyUI starts: quit it completely and start it again from an environment that has them |
