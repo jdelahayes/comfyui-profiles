@@ -60,6 +60,9 @@ $COMFY_HOME, otherwise from the ComfyUI this repository is a custom node of):
                   extracted from a public zip on Google Drive (encrypted or not: password in
                   $GDRIVE_ZIP_PASSWORD)
   workflows    -> $COMFY_USER_DIR/default/workflows/   (default: $COMFY_HOME/user)
+Hugging Face downloads go through $COMFY_PROFILES_HF_STAGING when it has room for the file
+(e.g. the container's disk, with the models on a network volume), otherwise through
+$COMFY_MODELS_DIR/.staging.
 Python dependencies (custom nodes, pip) are installed in the Python running this script and
 recorded in its environment (venv): a new container reinstalls them, even if the custom nodes
 are already on a persistent volume.
@@ -147,6 +150,8 @@ class Paths:
         self.data = self.user / DATA_DIR_NAME
         # Outside the <type>/ subfolders: never scanned by ComfyUI.
         self.staging = self.models / ".staging"
+        # Hugging Face downloads, when the file fits there (see hf_staging).
+        self.hf_staging = env_path("COMFY_PROFILES_HF_STAGING", self.staging)
         self.model_folders = model_folders(self)
 
     def model_path(self, type_, name):
@@ -797,6 +802,57 @@ def fetch_url(url, dest):
             part.unlink()
 
 
+# Free space left on the disk of COMFY_PROFILES_HF_STAGING, besides the downloads in progress.
+HF_STAGING_MARGIN = 5 * 1024 ** 3
+_hf_staging_lock = threading.Lock()
+_hf_staging_reserved = 0
+
+
+@contextlib.contextmanager
+def hf_staging(paths, size):
+    """Folder where huggingface_hub downloads a file of `size` bytes: COMFY_PROFILES_HF_STAGING
+    (e.g. the container's disk) if it can hold it, besides the downloads already in progress
+    there and a margin; otherwise, or if the size is unknown, the staging folder of models/.
+    Filling the container's disk would also stop ComfyUI."""
+    global _hf_staging_reserved
+    base = paths.hf_staging
+    fits = False
+    if base != paths.staging and size:
+        with _hf_staging_lock:
+            base.mkdir(parents=True, exist_ok=True)
+            free = shutil.disk_usage(base).free - _hf_staging_reserved - HF_STAGING_MARGIN
+            fits = free >= size
+            if fits:
+                _hf_staging_reserved += size
+    if not fits:
+        yield paths.staging
+        return
+    try:
+        yield base
+    finally:
+        with _hf_staging_lock:
+            _hf_staging_reserved -= size
+
+
+def move_file(src, dest):
+    """shutil.move without copying permissions and dates, which some volumes refuse: from
+    another filesystem (download staging on the container's disk, models on a network
+    volume), the file is copied straight to `dest`, removed if the copy does not finish."""
+    try:
+        os.replace(src, dest)
+        return
+    except OSError as e:
+        if e.errno != errno.EXDEV:
+            raise
+    out("   " + t("{name}: copying to {path}", name=dest.name, path=dest.parent))
+    try:
+        shutil.copyfile(src, dest)
+    except BaseException:
+        dest.unlink(missing_ok=True)
+        raise
+    os.unlink(src)
+
+
 def fetch(item, dest, paths):
     dest.parent.mkdir(parents=True, exist_ok=True)
     _current.name, _current.busy = dest.name, False
@@ -804,25 +860,28 @@ def fetch(item, dest, paths):
         from huggingface_hub import hf_hub_download  # reads HF_TOKEN by itself
 
         # One folder per file: several downloads run at the same time. Emptied before (leftover
-        # of a killed download: huggingface_hub cannot resume it) and after.
+        # of a killed download: huggingface_hub cannot resume it, in either staging folder)
+        # and after.
         key = hashlib.sha256(describe_source(item).encode()).hexdigest()[:12]
-        work = paths.staging / f"hf-{key}"
-        shutil.rmtree(work, ignore_errors=True)
-        work.mkdir(parents=True)
+        for base in {paths.staging, paths.hf_staging}:
+            shutil.rmtree(base / f"hf-{key}", ignore_errors=True)
         options = {}
         if "tqdm_class" in inspect.signature(hf_hub_download).parameters and hub_progress_class():
             options["tqdm_class"] = hub_progress_class()
-        try:
-            downloaded = hf_hub_download(
-                repo_id=item["hf"],
-                filename=item["file"],
-                revision=item.get("revision"),
-                local_dir=work,
-                **options,
-            )
-            shutil.move(downloaded, dest)
-        finally:
-            shutil.rmtree(work, ignore_errors=True)
+        with hf_staging(paths, item.get("size")) as base:
+            work = base / f"hf-{key}"
+            work.mkdir(parents=True)
+            try:
+                downloaded = hf_hub_download(
+                    repo_id=item["hf"],
+                    filename=item["file"],
+                    revision=item.get("revision"),
+                    local_dir=work,
+                    **options,
+                )
+                move_file(Path(downloaded), dest)
+            finally:
+                shutil.rmtree(work, ignore_errors=True)
     elif "civitai" in item:
         # Token as a parameter rather than a header: CivitAI redirects to an S3 storage that
         # rejects an Authorization header on top of its own signature.
@@ -1575,8 +1634,9 @@ def partial_downloads(paths):
     for root in roots:
         if root.is_dir():
             found.update(p for p in root.rglob("*.part") if p.is_file())
-    if paths.staging.is_dir():
-        found = {p for p in found if paths.staging not in p.parents} | set(paths.staging.iterdir())
+    for staging in {paths.staging, paths.hf_staging}:
+        if staging.is_dir():
+            found = {p for p in found if staging not in p.parents} | set(staging.iterdir())
     return sorted(found)
 
 
@@ -2337,8 +2397,8 @@ def model_bases(paths):
     seen, result = set(), {}
     for folder, type_ in folders.items():
         real = folder.resolve()
-        if (type_ in ORPHAN_SKIP_TYPES or real in seen or not folder.is_dir() or folder == paths.staging
-                or any(real == d or d in real.parents for d in excluded)):
+        if (type_ in ORPHAN_SKIP_TYPES or real in seen or not folder.is_dir()
+                or folder in (paths.staging, paths.hf_staging) or any(real == d or d in real.parents for d in excluded)):
             continue
         seen.add(real)
         result[folder] = type_

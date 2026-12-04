@@ -466,5 +466,6 @@
   "Expand all": "Tout déplier",
   "… and {n} other file(s)": "… et {n} autre(s) fichier(s)",
   "The other files of this folder are part of a profile": "Les autres fichiers de ce dossier font partie d'un profil",
-  "{n} file(s) outside the profiles": "{n} fichier(s) hors profil"
+  "{n} file(s) outside the profiles": "{n} fichier(s) hors profil",
+  "{name}: copying to {path}": "{name} : copie vers {path}"
 }

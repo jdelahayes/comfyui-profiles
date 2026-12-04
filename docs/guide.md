@@ -693,6 +693,7 @@ Useful variables (all in the [README](../README.md#environment-variables)):
 | `COMFY_PROFILES` | profiles synced by `sync` without argument, *startup* chip in the panel |
 | `COMFY_PROFILES_SEED` | template profiles file shipped with the image |
 | `COMFY_PROFILES_NODES_STORE` | custom nodes cloned on a persistent volume, linked in `custom_nodes/` |
+| `COMFY_PROFILES_HF_STAGING` | Hugging Face downloads on the container's disk, models on a volume |
 | `COMFY_PROFILES_READONLY` | `1`: panel limited to browsing and dry-run |
 | `COMFY_PROFILES_JOBS` | files downloaded at a time |
 

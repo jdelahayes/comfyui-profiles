@@ -460,6 +460,7 @@ the `profiles.json` of a repository.
 | `COMFY_PROFILES_CONFIG` | imposed profiles file (copied from the template if it does not exist) | — |
 | `COMFY_PROFILES` | profiles synced by `sync` without an argument (*startup* badge) | — |
 | `COMFY_PROFILES_NODES_STORE` | folder where custom nodes are cloned, then linked in `custom_nodes/` (e.g. a persistent volume) | `custom_nodes/` |
+| `COMFY_PROFILES_HF_STAGING` | folder where Hugging Face files are downloaded before being moved to the models, when the file fits there with 5 GB to spare (e.g. the container's disk when the models are on a network volume); otherwise `models/.staging` | `models/.staging` |
 | `COMFY_PROFILES_READONLY` | `1`: read-only panel | — |
 | `COMFY_HOME` | ComfyUI folder (command line) | the ComfyUI this repository is in |
 | `COMFY_MODELS_DIR`, `COMFY_CUSTOM_NODES_DIR`, `COMFY_USER_DIR` | ComfyUI paths (passed by the panel) | under `COMFY_HOME` |
@@ -488,7 +489,7 @@ title show whether each token is found, and a click explains how to set it. Exam
 The minimum:
 
 ```dockerfile
-RUN git clone --branch v0.15.2 --depth 1 https://github.com/jdelahayes/comfyui-profiles.git \
+RUN git clone --branch v0.15.3 --depth 1 https://github.com/jdelahayes/comfyui-profiles.git \
       "${COMFY_HOME}/custom_nodes/comfyui-profiles"
 COPY profiles.json /opt/profiles.json
 ENV COMFY_PROFILES_SEED=/opt/profiles.json
@@ -498,6 +499,10 @@ ENV COMFY_PROFILES_SEED=/opt/profiles.json
   `user/` is on a persistent volume, the user's profiles file and the manifest are too.
 - With custom nodes on a volume: `COMFY_PROFILES_NODES_STORE=<volume>/custom_nodes`. The custom
   nodes copied into the image (real folders in `custom_nodes/`) are then never touched.
+- With models on a network volume: `COMFY_PROFILES_HF_STAGING=<container disk folder>`. Hugging
+  Face downloads are then written once to the volume, instead of being renamed there twice
+  (a copy of the whole file on volumes backed by object storage). A file that does not fit on
+  the container's disk goes through `models/.staging` as before.
 - Sync at startup: `comfy_profiles.py sync` in the entrypoint, with `COMFY_PROFILES`.
 
 ## Publishing to the Comfy Registry
