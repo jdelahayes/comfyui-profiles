@@ -1828,6 +1828,49 @@ def print_json(data):
     print(json.dumps(data, ensure_ascii=False))
 
 
+@contextlib.contextmanager
+def stat_cache():
+    """Memoizes os.stat / os.lstat (results and errors) for a read-only command.
+
+    Listing the profiles checks the same few hundred paths tens of thousands of times (every
+    item of every profile, its extends, the other profiles using it...). On a network volume
+    each check is a round trip, and a missing path is never cached by the file system: 40,000
+    checks took 50 s on a RunPod global volume, for 368 distinct paths. pathlib (exists,
+    is_dir, is_symlink...) and os.path both go through os.stat / os.lstat, hence the patch.
+    Only for commands that write nothing, which would otherwise read stale results."""
+    real_stat, real_lstat = os.stat, os.lstat
+    cache = {}
+
+    def lookup(path, follow):
+        key = (os.fspath(path), follow)
+        hit = cache.get(key)
+        if hit is None:
+            try:
+                hit = (real_stat(key[0], follow_symlinks=follow), None)
+            except OSError as e:
+                hit = (None, e)
+            cache[key] = hit
+        if hit[1] is not None:
+            raise hit[1].with_traceback(None)  # else each raise lengthens it
+        return hit[0]
+
+    def stat(path, *, dir_fd=None, follow_symlinks=True):
+        if isinstance(path, int) or dir_fd is not None:
+            return real_stat(path, dir_fd=dir_fd, follow_symlinks=follow_symlinks)
+        return lookup(path, follow_symlinks)
+
+    def lstat(path, *, dir_fd=None):
+        if isinstance(path, int) or dir_fd is not None:
+            return real_lstat(path, dir_fd=dir_fd)
+        return lookup(path, False)
+
+    os.stat, os.lstat = stat, lstat
+    try:
+        yield
+    finally:
+        os.stat, os.lstat = real_stat, real_lstat
+
+
 def profile_state(profiles, ref, paths, memo=None):
     """State of a profile reference (see selected). installed: everything is there, extends
     included. Otherwise, the state depends on the
@@ -3064,7 +3107,13 @@ def main():
         sys.exit(cmd_sizes(path, source, args))
     commands = {"list": cmd_list, "show": cmd_show, "sync": cmd_sync, "uninstall": cmd_uninstall,
                 "adopt": cmd_adopt, "orphans": cmd_orphans}
-    sys.exit(commands[args.command](profiles, args) or 0)
+    # Reads only (what the panel asks for): the same paths are checked over and over.
+    read_only = (args.command in ("list", "show", "orphans")
+                 or (args.command == "uninstall" and (args.dry_run or as_json))
+                 or (args.command == "adopt" and args.dry_run))
+    with stat_cache() if read_only else contextlib.nullcontext():
+        code = commands[args.command](profiles, args)
+    sys.exit(code or 0)
 
 
 if __name__ == "__main__":
