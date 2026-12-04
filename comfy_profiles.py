@@ -268,7 +268,7 @@ def load_profiles(path, source="option"):
         seed = seed_config()
         if source in ("option", "env") and path != seed and seed.is_file():
             path.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copy(seed, path)
+            shutil.copyfile(seed, path)  # not copy: its chmod fails on some volumes
             print(">> " + t("{path} missing: copying the template ({seed}).", path=path, seed=seed))
         else:
             sys.exit("!! " + t("Config file not found: {path}", path=path))
@@ -1103,6 +1103,54 @@ def at_ref(store, ref):
     return head is not None and head == rev(ref)
 
 
+def init_repo(store, url):
+    """`git init` followed by `git remote add origin url`, written without git. On a volume that
+    refuses chmod (RunPod global network volume), git cannot change its config: it copies the
+    file's mode onto config.lock, and so `git init` and `git clone` fail. Fetch and checkout
+    do not need chmod."""
+    git_dir = store / ".git"
+    for sub in ("objects/info", "objects/pack", "refs/heads", "refs/tags"):
+        (git_dir / sub).mkdir(parents=True, exist_ok=True)
+    (git_dir / "HEAD").write_text("ref: refs/heads/main\n")
+    (git_dir / "config").write_text(
+        "[core]\n\trepositoryformatversion = 0\n\tfilemode = false\n\tbare = false\n"
+        "\tlogallrefupdates = true\n"
+        f'[remote "origin"]\n\turl = {url}\n\tfetch = +refs/heads/*:refs/remotes/origin/*\n')
+
+
+def clone_repo(url, store, ref=None):
+    """What `git clone` does, without changing the repository's config (see init_repo):
+    a branch or tag is fetched shallow, a commit with the full history; without `ref`, the
+    remote's default branch."""
+    init_repo(store, url)
+    if ref:
+        out = git(store, "ls-remote", "origin", f"refs/heads/{ref}", f"refs/tags/{ref}",
+                  capture_output=True, text=True, check=True).stdout
+        kinds = {line.split("\t", 1)[1].split("/", 2)[1] for line in out.splitlines() if "\t" in line}
+    else:
+        out = git(store, "ls-remote", "--symref", "origin", "HEAD",
+                  capture_output=True, text=True, check=True).stdout
+        match = re.search(r"^ref: refs/heads/(\S+)\s+HEAD$", out, re.M)
+        if not match:  # no default branch advertised: detached HEAD of the remote
+            git(store, "fetch", "--depth", "1", "origin", "HEAD", check=True)
+            git(store, "checkout", "-q", "--detach", "FETCH_HEAD", check=True)
+            return
+        ref, kinds = match.group(1), {"heads"}
+        git(store, "symbolic-ref", "refs/remotes/origin/HEAD", f"refs/remotes/origin/{ref}",
+            check=True)
+    if "heads" in kinds:
+        git(store, "fetch", "--depth", "1", "origin", f"+refs/heads/{ref}:refs/remotes/origin/{ref}",
+            check=True)
+        # --no-track: setting the upstream would write to the config.
+        git(store, "checkout", "-q", "-B", ref, "--no-track", f"origin/{ref}", check=True)
+    elif "tags" in kinds:
+        git(store, "fetch", "--depth", "1", "origin", f"+refs/tags/{ref}:refs/tags/{ref}", check=True)
+        git(store, "checkout", "-q", "--detach", ref, check=True)
+    else:  # a commit: only reachable through the full history
+        git(store, "fetch", "--tags", "origin", check=True)
+        git(store, "checkout", "-q", ref, check=True)
+
+
 def checkout_ref(store, ref):
     """Switches an already cloned custom node to `ref` (branch, tag or commit)."""
     shallow = git(store, "rev-parse", "--is-shallow-repository", capture_output=True, text=True)
@@ -1112,7 +1160,8 @@ def checkout_ref(store, ref):
     git(store, *fetch, check=True)
     if git(store, "rev-parse", "--verify", "--quiet", f"refs/remotes/origin/{ref}",
            capture_output=True).returncode == 0:
-        git(store, "checkout", "-B", ref, f"origin/{ref}", check=True)
+        # --no-track: setting the upstream would write to the config (see init_repo).
+        git(store, "checkout", "-B", ref, "--no-track", f"origin/{ref}", check=True)
     else:
         git(store, "checkout", ref, check=True)
 
@@ -1342,23 +1391,10 @@ def plan_custom_node(item, where, paths, manifest, update=False):
     elif not store.exists():
         def clone():
             try:
-                git_clone()
+                clone_repo(url, store, ref)
             except BaseException:  # failure or interruption: a partial clone would pass for installed
                 shutil.rmtree(store, ignore_errors=True)
                 raise
-
-        def git_clone():
-            if ref:
-                # Branch or tag: shallow clone. A commit is not accepted by --branch, hence the
-                # fallback to a full clone followed by a checkout.
-                shallow = subprocess.run(
-                    ["git", "clone", "--depth", "1", "--branch", ref, url, str(store)])
-                if shallow.returncode != 0:
-                    shutil.rmtree(store, ignore_errors=True)
-                    subprocess.run(["git", "clone", url, str(store)], check=True)
-                    subprocess.run(["git", "-C", str(store), "checkout", ref], check=True)
-            else:
-                subprocess.run(["git", "clone", "--depth", "1", url, str(store)], check=True)
 
         steps.append(Step(f"git clone {url}{'@' + ref if ref else ''} -> {store}", clone, record))
     elif ref and not (store / ".git").exists():
