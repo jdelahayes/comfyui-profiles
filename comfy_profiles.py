@@ -82,6 +82,7 @@ import inspect
 import json
 import os
 import re
+import select
 import shutil
 import subprocess
 import sys
@@ -671,40 +672,56 @@ class _Discard:
 
 
 @functools.cache
-def hub_progress_class():
-    """tqdm class passed to hf_hub_download: it feeds PROGRESS instead of showing a bar. For Xet,
-    huggingface_hub opens two per file: only the first one opened in the thread counts, the file
-    reconstruction (bytes written, with the total). None without tqdm."""
+def hf_child(spec):
+    """Child process of hf_download: hf_hub_download of the file described by `spec` (JSON),
+    reported on stdout, one line each: "P <bytes> <total>" (progress, at most once a second),
+    then "R <path>" (downloaded file) or "E <error>". For Xet, huggingface_hub opens two tqdm
+    bars per file: only the first one counts, the file reconstruction (bytes written)."""
+    from huggingface_hub import hf_hub_download  # reads HF_TOKEN by itself
+
+    spec = json.loads(spec)
+    options = {}
     try:
         from tqdm import tqdm
     except ImportError:
-        return None
+        tqdm = None
+    if tqdm and "tqdm_class" in inspect.signature(hf_hub_download).parameters:
+        opened = []
 
-    class HubProgress(tqdm):
-        def __init__(self, *args, **kwargs):
-            for key in ("disable", "position", "name", "file"):
-                kwargs.pop(key, None)
-            kwargs.setdefault("mininterval", 1)
-            super().__init__(*args, file=_Discard(), **kwargs)
-            self.task = None
-            if not getattr(_current, "busy", False):
-                _current.busy = True
-                self.task = PROGRESS.start(getattr(_current, "name", "?"), self.total, self.n)
+        class Report(tqdm):
+            def __init__(self, *args, **kwargs):
+                for key in ("disable", "position", "name", "file"):
+                    kwargs.pop(key, None)
+                super().__init__(*args, file=_Discard(), mininterval=1, **kwargs)
+                self.counts = not opened
+                self.reported = 0.0
+                opened.append(self)
+                self.report(force=True)
 
-        def update(self, n=1):
-            displayed = super().update(n)
-            if self.task:
-                PROGRESS.update(self.task, self.n, self.total)
-            return displayed
+            def report(self, force=False):
+                now = time.monotonic()
+                if self.counts and (force or now - self.reported >= 1):
+                    self.reported = now
+                    print(f"P {self.n} {self.total or ''}", flush=True)
 
-        def close(self):
-            if getattr(self, "task", None):
-                PROGRESS.finish(self.task)
-                self.task = None
-                _current.busy = False
-            super().close()
+            def update(self, n=1):
+                displayed = super().update(n)
+                self.report()
+                return displayed
 
-    return HubProgress
+            def close(self):
+                if not self.disable:
+                    self.report(force=True)
+                super().close()
+
+        options["tqdm_class"] = Report
+    try:
+        path = hf_hub_download(repo_id=spec["repo_id"], filename=spec["filename"],
+                               revision=spec.get("revision"), local_dir=spec["local_dir"], **options)
+    except Exception as e:
+        print(f"E {type(e).__name__}: {e}".replace("\n", " "), flush=True)
+        sys.exit(1)
+    print(f"R {path}", flush=True)
 
 
 class IncompleteDownload(Exception):
@@ -802,9 +819,19 @@ def fetch_url(url, dest):
             part.unlink()
 
 
+def tree_size(folder):
+    """Bytes taken by the files under `folder` (on disk: a sparse file counts what it holds)."""
+    total = 0
+    for root, _, files in os.walk(folder):
+        for name in files:
+            with contextlib.suppress(OSError):
+                total += os.lstat(os.path.join(root, name)).st_blocks * 512
+    return total
+
+
 # Free space left on the disk of COMFY_PROFILES_HF_STAGING, besides the downloads in progress.
 HF_STAGING_MARGIN = 5 * 1024 ** 3
-_hf_staging_lock = threading.Lock()
+_hf_staging_room = threading.Condition()
 _hf_staging_reserved = 0
 
 
@@ -812,26 +839,118 @@ _hf_staging_reserved = 0
 def hf_staging(paths, size):
     """Folder where huggingface_hub downloads a file of `size` bytes: COMFY_PROFILES_HF_STAGING
     (e.g. the container's disk) if it can hold it, besides the downloads already in progress
-    there and a margin; otherwise, or if the size is unknown, the staging folder of models/.
-    Filling the container's disk would also stop ComfyUI."""
+    there and a margin. If it only lacks the room those downloads take, it waits for them to
+    finish: writing a big download straight to a network volume can be slow, or even get
+    stuck (a volume backed by object storage). Otherwise, or if the size is unknown, the
+    staging folder of models/. Filling the container's disk would also stop ComfyUI."""
     global _hf_staging_reserved
     base = paths.hf_staging
     fits = False
     if base != paths.staging and size:
-        with _hf_staging_lock:
+        with _hf_staging_room:
             base.mkdir(parents=True, exist_ok=True)
-            free = shutil.disk_usage(base).free - _hf_staging_reserved - HF_STAGING_MARGIN
-            fits = free >= size
-            if fits:
-                _hf_staging_reserved += size
+            waiting = False
+            while True:
+                free = shutil.disk_usage(base).free - HF_STAGING_MARGIN
+                if free - _hf_staging_reserved >= size:
+                    fits = True
+                    _hf_staging_reserved += size
+                    break
+                # Even with the room the running downloads take (what they have written so far),
+                # it would not fit: no use waiting.
+                if not _hf_staging_reserved or free + tree_size(base) < size:
+                    break
+                if not waiting:
+                    waiting = True
+                    out("   " + t("{name}: waiting for room on {path} (downloads in progress)",
+                                  name=getattr(_current, "name", "?"), path=base))
+                _hf_staging_room.wait(10)
+                if CANCEL.is_set():
+                    raise KeyboardInterrupt
     if not fits:
         yield paths.staging
         return
     try:
         yield base
     finally:
-        with _hf_staging_lock:
+        with _hf_staging_room:
             _hf_staging_reserved -= size
+            _hf_staging_room.notify_all()
+
+
+# A Hugging Face download that receives nothing for this long is stopped and started again.
+HF_STALL_TIMEOUT = 300
+HF_ATTEMPTS = 3
+
+
+class HFStalled(Exception):
+    pass
+
+
+def hf_download(item, work):
+    """hf_hub_download into `work`, in a child process (see hf_child) so that it can be stopped:
+    a download that receives nothing for HF_STALL_TIMEOUT (Xet transfer waiting for an answer
+    that never comes) is started again from scratch, without Xet (plain HTTP), up to
+    HF_ATTEMPTS times in all. Ctrl+C or the panel's stop also stops it."""
+    name = getattr(_current, "name", "?")
+    for attempt in range(HF_ATTEMPTS):
+        shutil.rmtree(work, ignore_errors=True)  # a partial Xet file cannot be resumed by HTTP
+        work.mkdir(parents=True)
+        env = dict(os.environ, **({"HF_HUB_DISABLE_XET": "1"} if attempt else {}))
+        try:
+            return hf_child_run(item, work, env)
+        except HFStalled:
+            minutes = HF_STALL_TIMEOUT // 60
+            if attempt == HF_ATTEMPTS - 1:
+                raise RuntimeError(t("no data received for {n} min, download abandoned",
+                                     n=minutes)) from None
+            out("   " + t("{name}: no data received for {n} min, starting again without Xet",
+                          name=name, n=minutes))
+
+
+def hf_child_run(item, work, env):
+    spec = json.dumps({"repo_id": item["hf"], "filename": item["file"],
+                       "revision": item.get("revision"), "local_dir": str(work)})
+    code = (f"import sys; sys.path.insert(0, {str(HERE)!r}); "
+            "import comfy_profiles; comfy_profiles.hf_child(sys.argv[1])")
+    proc = subprocess.Popen([sys.executable, "-c", code, spec], stdout=subprocess.PIPE, env=env)
+    task, last, active, result, error = None, None, time.monotonic(), None, None
+    try:
+        while True:
+            if CANCEL.is_set():
+                raise KeyboardInterrupt
+            if select.select([proc.stdout], [], [], 1.0)[0]:
+                line = proc.stdout.readline().decode(errors="replace").rstrip("\n")
+                if not line:
+                    break
+                kind, _, rest = line.partition(" ")
+                if kind == "P":
+                    done, _, total = rest.partition(" ")
+                    done, total = int(float(done)), int(float(total)) if total else None
+                    if task is None:
+                        task = PROGRESS.start(getattr(_current, "name", "?"), total, done)
+                    else:
+                        PROGRESS.update(task, done, total)
+                    if done != last:
+                        last, active = done, time.monotonic()
+                elif kind == "R":
+                    result = rest
+                elif kind == "E":
+                    error = rest
+            elif time.monotonic() - active > HF_STALL_TIMEOUT:
+                raise HFStalled
+        proc.wait()
+    except BaseException:
+        proc.kill()
+        proc.wait()
+        raise
+    finally:
+        if task is not None:
+            PROGRESS.finish(task)
+    if proc.returncode or not result:
+        raise RuntimeError(error or t("Hugging Face download failed (exit code {code})",
+                                      code=proc.returncode))
+    return Path(result)
 
 
 def move_file(src, dest):
@@ -855,31 +974,18 @@ def move_file(src, dest):
 
 def fetch(item, dest, paths):
     dest.parent.mkdir(parents=True, exist_ok=True)
-    _current.name, _current.busy = dest.name, False
+    _current.name = dest.name
     if "hf" in item:
-        from huggingface_hub import hf_hub_download  # reads HF_TOKEN by itself
-
         # One folder per file: several downloads run at the same time. Emptied before (leftover
         # of a killed download: huggingface_hub cannot resume it, in either staging folder)
         # and after.
         key = hashlib.sha256(describe_source(item).encode()).hexdigest()[:12]
         for base in {paths.staging, paths.hf_staging}:
             shutil.rmtree(base / f"hf-{key}", ignore_errors=True)
-        options = {}
-        if "tqdm_class" in inspect.signature(hf_hub_download).parameters and hub_progress_class():
-            options["tqdm_class"] = hub_progress_class()
         with hf_staging(paths, item.get("size")) as base:
             work = base / f"hf-{key}"
-            work.mkdir(parents=True)
             try:
-                downloaded = hf_hub_download(
-                    repo_id=item["hf"],
-                    filename=item["file"],
-                    revision=item.get("revision"),
-                    local_dir=work,
-                    **options,
-                )
-                move_file(Path(downloaded), dest)
+                move_file(hf_download(item, work), dest)
             finally:
                 shutil.rmtree(work, ignore_errors=True)
     elif "civitai" in item:

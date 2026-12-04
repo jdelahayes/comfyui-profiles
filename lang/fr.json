@@ -468,5 +468,9 @@
   "The other files of this folder are part of a profile": "Les autres fichiers de ce dossier font partie d'un profil",
   "{n} file(s) outside the profiles": "{n} fichier(s) hors profil",
   "{name}: copying to {path}": "{name} : copie vers {path}",
-  "comfy_profiles.py {command} has not answered for {n} s: a disk or network volume of ComfyUI (models, custom nodes, user) may be blocked. It keeps running; the next refresh waits for it instead of starting another one.": "comfy_profiles.py {command} ne répond pas depuis {n} s : un disque ou un volume réseau de ComfyUI (modèles, custom nodes, user) est peut-être bloqué. Il continue de tourner ; la prochaine actualisation l'attendra au lieu d'en lancer un autre."
+  "comfy_profiles.py {command} has not answered for {n} s: a disk or network volume of ComfyUI (models, custom nodes, user) may be blocked. It keeps running; the next refresh waits for it instead of starting another one.": "comfy_profiles.py {command} ne répond pas depuis {n} s : un disque ou un volume réseau de ComfyUI (modèles, custom nodes, user) est peut-être bloqué. Il continue de tourner ; la prochaine actualisation l'attendra au lieu d'en lancer un autre.",
+  "{name}: waiting for room on {path} (downloads in progress)": "{name} : en attente de place sur {path} (téléchargements en cours)",
+  "no data received for {n} min, download abandoned": "aucune donnée reçue depuis {n} min, téléchargement abandonné",
+  "{name}: no data received for {n} min, starting again without Xet": "{name} : aucune donnée reçue depuis {n} min, nouvel essai sans Xet",
+  "Hugging Face download failed (exit code {code})": "échec du téléchargement Hugging Face (code de sortie {code})"
 }
