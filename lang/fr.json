@@ -467,5 +467,6 @@
   "… and {n} other file(s)": "… et {n} autre(s) fichier(s)",
   "The other files of this folder are part of a profile": "Les autres fichiers de ce dossier font partie d'un profil",
   "{n} file(s) outside the profiles": "{n} fichier(s) hors profil",
-  "{name}: copying to {path}": "{name} : copie vers {path}"
+  "{name}: copying to {path}": "{name} : copie vers {path}",
+  "comfy_profiles.py {command} has not answered for {n} s: a disk or network volume of ComfyUI (models, custom nodes, user) may be blocked. It keeps running; the next refresh waits for it instead of starting another one.": "comfy_profiles.py {command} ne répond pas depuis {n} s : un disque ou un volume réseau de ComfyUI (modèles, custom nodes, user) est peut-être bloqué. Il continue de tourner ; la prochaine actualisation l'attendra au lieu d'en lancer un autre."
 }

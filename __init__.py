@@ -134,10 +134,44 @@ def cli_error(stderr, translate=t):
     return "\n".join(errors or lines[-5:]) or translate("unknown error")
 
 
-async def cli_json(*args, request, config=None):
+# Reads of the panel (shared=True): an identical read still in progress is joined rather than
+# started again, and one that does not answer within READ_TIMEOUT is reported as an error but
+# keeps running. On a blocked disk or network volume (a stat that never returns), the panel
+# would otherwise pile up a new process at each refresh, all stuck for good.
+READ_TIMEOUT = 120
+_reads = {}
+
+
+async def cli_json(*args, request, config=None, shared=False):
     """Runs the script with --json, in the language of the panel making the request."""
     lang = request_lang(request)
-    code, out, err = await run_cli(*args, "--json", config=config, lang=lang)
+    if not shared:
+        code, out, err = await run_cli(*args, "--json", config=config, lang=lang)
+    else:
+        key = (args, config, lang)
+        task = _reads.get(key)
+        if task is None:
+            task = asyncio.ensure_future(run_cli(*args, "--json", config=config, lang=lang))
+            _reads[key] = task
+
+            def done(task, key=key):
+                if _reads.get(key) is task:
+                    del _reads[key]
+                if not task.cancelled():
+                    task.exception()  # retrieved even if every waiter gave up
+
+            task.add_done_callback(done)
+        try:
+            code, out, err = await asyncio.wait_for(asyncio.shield(task), READ_TIMEOUT)
+        except asyncio.TimeoutError:
+            message = i18n.translator(lang)(
+                "comfy_profiles.py {command} has not answered for {n} s: a disk or network volume "
+                "of ComfyUI (models, custom nodes, user) may be blocked. It keeps running; the "
+                "next refresh waits for it instead of starting another one.",
+                command=args[0], n=READ_TIMEOUT)
+            log.warning("[comfy-profiles] %s", message)
+            raise web.HTTPGatewayTimeout(text=json.dumps({"error": message}),
+                                         content_type="application/json")
     if code != 0:
         raise bad_request(cli_error(err, i18n.translator(lang)))
     return json.loads(out)
@@ -178,34 +212,34 @@ def token_sources():
 
 @routes.get(f"{API}/profiles")
 async def list_profiles(request):
-    return web.json_response({**await cli_json("list", request=request), "readonly": READONLY,
+    return web.json_response({**await cli_json("list", request=request, shared=True), "readonly": READONLY,
                               "tokens": token_sources()})
 
 
 @routes.get(f"{API}/status")
 async def profile_status(request):
     names = profile_names(request.query.get("profiles"), request)
-    return web.json_response(await cli_json("show", ",".join(names), request=request))
+    return web.json_response(await cli_json("show", ",".join(names), request=request, shared=True))
 
 
 @routes.get(f"{API}/uninstall-plan")
 async def uninstall_plan(request):
     names = profile_names(request.query.get("profiles"), request)
     extends = ["--with-extends"] if request.query.get("with_extends") in ("1", "true") else []
-    return web.json_response(await cli_json("uninstall", ",".join(names), *extends, request=request))
+    return web.json_response(await cli_json("uninstall", ",".join(names), *extends, request=request, shared=True))
 
 
 @routes.get(f"{API}/orphans")
 async def orphans(request):
     """What is on disk without being part of any profile (models, custom nodes, workflows)."""
-    return web.json_response(await cli_json("orphans", request=request))
+    return web.json_response(await cli_json("orphans", request=request, shared=True))
 
 
 @routes.get(f"{API}/uninstall-check")
 async def uninstall_check(request):
     """For each profile, what uninstalling it alone would remove, in short (uninstall --each)."""
     names = profile_names(request.query.get("profiles"), request)
-    return web.json_response(await cli_json("uninstall", ",".join(names), "--each", request=request))
+    return web.json_response(await cli_json("uninstall", ",".join(names), "--each", request=request, shared=True))
 
 
 @routes.post(f"{API}/adopt")
@@ -605,7 +639,7 @@ async def reset_config(request):
 async def get_settings(request):
     """Effective, saved and default settings, versions of huggingface_hub / hf_xet and partial
     downloads (see comfy_profiles.cmd_settings)."""
-    return web.json_response(await cli_json("settings", request=request))
+    return web.json_response(await cli_json("settings", request=request, shared=True))
 
 
 @routes.put(f"{API}/settings")
