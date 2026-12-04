@@ -390,7 +390,10 @@ function el(tag, attrs = {}, ...children) {
 }
 
 async function request(method, path, body) {
-  const options = { method, headers: { [LANG_HEADER]: LANG } };
+  // timeoutMs: null — since frontend 1.60, fetchApi aborts after 60 s ("Fetch timeout"); a
+  // read here can take longer on a network volume, and the server already bounds it
+  // (READ_TIMEOUT in __init__.py, with a clearer message). Older frontends ignore the option.
+  const options = { method, headers: { [LANG_HEADER]: LANG }, timeoutMs: null };
   if (body !== undefined) {
     options.headers["Content-Type"] = "application/json";
     options.body = JSON.stringify(body);
