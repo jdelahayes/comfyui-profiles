@@ -490,7 +490,7 @@ title show whether each token is found, and a click explains how to set it. Exam
 The minimum:
 
 ```dockerfile
-RUN git clone --branch v0.15.6 --depth 1 https://github.com/jdelahayes/comfyui-profiles.git \
+RUN git clone --branch v0.15.7 --depth 1 https://github.com/jdelahayes/comfyui-profiles.git \
       "${COMFY_HOME}/custom_nodes/comfyui-profiles"
 COPY profiles.json /opt/profiles.json
 ENV COMFY_PROFILES_SEED=/opt/profiles.json

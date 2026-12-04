@@ -891,25 +891,45 @@ class HFStalled(Exception):
     pass
 
 
+class HFKilled(Exception):
+    """The download process was killed by the system (SIGKILL): out of memory, typically Xet's
+    high performance mode with several downloads at a time on a small machine."""
+
+
 def hf_download(item, work):
     """hf_hub_download into `work`, in a child process (see hf_child) so that it can be stopped:
     a download that receives nothing for HF_STALL_TIMEOUT (Xet transfer waiting for an answer
-    that never comes) is started again from scratch, without Xet (plain HTTP), up to
-    HF_ATTEMPTS times in all. Ctrl+C or the panel's stop also stops it."""
+    that never comes) is started again from scratch, without Xet (plain HTTP); one whose process
+    the system kills (out of memory) is started again without Xet's high performance mode. Up
+    to HF_ATTEMPTS times in all. Ctrl+C or the panel's stop also stops it."""
     name = getattr(_current, "name", "?")
+    env = dict(os.environ)
     for attempt in range(HF_ATTEMPTS):
         shutil.rmtree(work, ignore_errors=True)  # a partial Xet file cannot be resumed by HTTP
         work.mkdir(parents=True)
-        env = dict(os.environ, **({"HF_HUB_DISABLE_XET": "1"} if attempt else {}))
+        last = attempt == HF_ATTEMPTS - 1
         try:
             return hf_child_run(item, work, env)
         except HFStalled:
             minutes = HF_STALL_TIMEOUT // 60
-            if attempt == HF_ATTEMPTS - 1:
+            if last:
                 raise RuntimeError(t("no data received for {n} min, download abandoned",
                                      n=minutes)) from None
             out("   " + t("{name}: no data received for {n} min, starting again without Xet",
                           name=name, n=minutes))
+            env["HF_HUB_DISABLE_XET"] = "1"
+        except HFKilled:
+            if last:
+                raise RuntimeError(t("download process killed by the system (out of memory?), "
+                                     "download abandoned")) from None
+            if env.get("HF_XET_HIGH_PERFORMANCE") == "1":
+                out("   " + t("{name}: download process killed by the system (out of memory?), "
+                              "starting again without high performance mode", name=name))
+                env["HF_XET_HIGH_PERFORMANCE"] = "0"
+            else:
+                out("   " + t("{name}: download process killed by the system (out of memory?), "
+                              "starting again without Xet", name=name))
+                env["HF_HUB_DISABLE_XET"] = "1"
 
 
 def hf_child_run(item, work, env):
@@ -951,6 +971,8 @@ def hf_child_run(item, work, env):
     finally:
         if task is not None:
             PROGRESS.finish(task)
+    if proc.returncode == -9:  # SIGKILL: the OOM killer, not a Ctrl+C (handled above)
+        raise HFKilled
     if proc.returncode or not result:
         raise RuntimeError(error or t("Hugging Face download failed (exit code {code})",
                                       code=proc.returncode))

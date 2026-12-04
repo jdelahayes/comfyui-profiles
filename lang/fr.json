@@ -474,5 +474,8 @@
   "{name}: no data received for {n} min, starting again without Xet": "{name} : aucune donnée reçue depuis {n} min, nouvel essai sans Xet",
   "Hugging Face download failed (exit code {code})": "échec du téléchargement Hugging Face (code de sortie {code})",
   "Python dependencies (requirements.txt, install.py, pip) skipped: the next sync run by ComfyUI's Python installs them.": "Dépendances Python (requirements.txt, install.py, pip) ignorées : la prochaine synchronisation lancée par le Python de ComfyUI les installera.",
-  "skip the Python dependencies (requirements.txt, install.py, pip), e.g. to fill a volume from a container without ComfyUI": "ignore les dépendances Python (requirements.txt, install.py, pip), par ex. pour remplir un volume depuis un conteneur sans ComfyUI"
+  "skip the Python dependencies (requirements.txt, install.py, pip), e.g. to fill a volume from a container without ComfyUI": "ignore les dépendances Python (requirements.txt, install.py, pip), par ex. pour remplir un volume depuis un conteneur sans ComfyUI",
+  "download process killed by the system (out of memory?), download abandoned": "processus de téléchargement tué par le système (mémoire insuffisante ?), téléchargement abandonné",
+  "{name}: download process killed by the system (out of memory?), starting again without high performance mode": "{name} : processus de téléchargement tué par le système (mémoire insuffisante ?), nouvel essai sans le mode haute performance",
+  "{name}: download process killed by the system (out of memory?), starting again without Xet": "{name} : processus de téléchargement tué par le système (mémoire insuffisante ?), nouvel essai sans Xet"
 }
