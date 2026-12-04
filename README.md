@@ -430,7 +430,7 @@ can delete them (`settings --clean-partials`).
 comfy_profiles.py [--config FILE] list [--json]
 comfy_profiles.py [--config FILE] where                    # file in use and its origin (JSON)
 comfy_profiles.py [--config FILE] show PROFILE[,PROFILE...] [--json]
-comfy_profiles.py [--config FILE] sync [PROFILE[,PROFILE...]] [--update] [--jobs N] [--dry-run]
+comfy_profiles.py [--config FILE] sync [PROFILE[,PROFILE...]] [--update] [--jobs N] [--no-deps] [--dry-run]
 comfy_profiles.py [--config FILE] uninstall PROFILE[,PROFILE...] [--with-extends] [--dry-run] [--json [--each]]
 comfy_profiles.py [--config FILE] adopt PROFILE[,PROFILE...] [--dry-run] [--json]
 comfy_profiles.py [--config FILE] sizes [--env FILE] [--force] [--dry-run]
@@ -461,6 +461,7 @@ the `profiles.json` of a repository.
 | `COMFY_PROFILES` | profiles synced by `sync` without an argument (*startup* badge) | — |
 | `COMFY_PROFILES_NODES_STORE` | folder where custom nodes are cloned, then linked in `custom_nodes/` (e.g. a persistent volume) | `custom_nodes/` |
 | `COMFY_PROFILES_HF_STAGING` | folder where Hugging Face files are downloaded before being moved to the models, when the file fits there with 5 GB to spare (e.g. the container's disk when the models are on a network volume); a file that only lacks the room of the downloads in progress there waits for them; one that would never fit goes through `models/.staging` | `models/.staging` |
+| `COMFY_PROFILES_SKIP_DEPS` | `1`: `sync` skips the Python dependencies (`requirements.txt`, `install.py`, `pip` section), like `sync --no-deps`; e.g. to fill a volume from a container without ComfyUI. They are installed by the next sync run by ComfyUI's Python | — |
 | `COMFY_PROFILES_READONLY` | `1`: read-only panel | — |
 | `COMFY_HOME` | ComfyUI folder (command line) | the ComfyUI this repository is in |
 | `COMFY_MODELS_DIR`, `COMFY_CUSTOM_NODES_DIR`, `COMFY_USER_DIR` | ComfyUI paths (passed by the panel) | under `COMFY_HOME` |
@@ -489,7 +490,7 @@ title show whether each token is found, and a click explains how to set it. Exam
 The minimum:
 
 ```dockerfile
-RUN git clone --branch v0.15.5 --depth 1 https://github.com/jdelahayes/comfyui-profiles.git \
+RUN git clone --branch v0.15.6 --depth 1 https://github.com/jdelahayes/comfyui-profiles.git \
       "${COMFY_HOME}/custom_nodes/comfyui-profiles"
 COPY profiles.json /opt/profiles.json
 ENV COMFY_PROFILES_SEED=/opt/profiles.json

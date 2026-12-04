@@ -472,5 +472,7 @@
   "{name}: waiting for room on {path} (downloads in progress)": "{name} : en attente de place sur {path} (téléchargements en cours)",
   "no data received for {n} min, download abandoned": "aucune donnée reçue depuis {n} min, téléchargement abandonné",
   "{name}: no data received for {n} min, starting again without Xet": "{name} : aucune donnée reçue depuis {n} min, nouvel essai sans Xet",
-  "Hugging Face download failed (exit code {code})": "échec du téléchargement Hugging Face (code de sortie {code})"
+  "Hugging Face download failed (exit code {code})": "échec du téléchargement Hugging Face (code de sortie {code})",
+  "Python dependencies (requirements.txt, install.py, pip) skipped: the next sync run by ComfyUI's Python installs them.": "Dépendances Python (requirements.txt, install.py, pip) ignorées : la prochaine synchronisation lancée par le Python de ComfyUI les installera.",
+  "skip the Python dependencies (requirements.txt, install.py, pip), e.g. to fill a volume from a container without ComfyUI": "ignore les dépendances Python (requirements.txt, install.py, pip), par ex. pour remplir un volume depuis un conteneur sans ComfyUI"
 }

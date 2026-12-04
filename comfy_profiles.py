@@ -8,7 +8,7 @@ Usage:
   comfy_profiles.py [--config FILE] list [--json]
   comfy_profiles.py [--config FILE] where
   comfy_profiles.py [--config FILE] show PROFILE[,PROFILE...] [--json]
-  comfy_profiles.py [--config FILE] sync [PROFILE[,PROFILE...]] [--update] [--jobs N] [--dry-run]
+  comfy_profiles.py [--config FILE] sync [PROFILE[,PROFILE...]] [--update] [--jobs N] [--no-deps] [--dry-run]
   comfy_profiles.py [--config FILE] uninstall PROFILE[,PROFILE...] [--with-extends] [--dry-run] [--json [--each]]
   comfy_profiles.py [--config FILE] adopt PROFILE[,PROFILE...] [--dry-run] [--json]
   comfy_profiles.py [--config FILE] sizes [--env FILE] [--force] [--dry-run]
@@ -120,6 +120,10 @@ USER_AGENT = "comfyui-profiles"
 HTTP_RETRIES = 5
 # In the venv, hence specific to this container: a new container reinstalls the dependencies.
 MARKER_DIR = Path(sys.prefix) / ".comfy-profiles"
+# sync without the Python dependencies (requirements.txt, install.py, pip section): to fill a
+# volume from a container without ComfyUI's Python. They stay to install, by the next sync run
+# by ComfyUI's Python (their markers are in its venv). $COMFY_PROFILES_SKIP_DEPS=1 or --no-deps.
+SKIP_DEPS = os.environ.get("COMFY_PROFILES_SKIP_DEPS") == "1"
 
 
 class ConfigError(Exception):
@@ -1605,7 +1609,7 @@ def plan_custom_node(item, where, paths, manifest, update=False):
         f.is_file() and not marker(kind, name, f.read_text()).exists()
         for kind, f in (("req", store / "requirements.txt"), ("install", store / "install.py"))
     )
-    if deps_pending:
+    if deps_pending and not SKIP_DEPS:
         steps.append(Step(t("dependencies of {name} (requirements.txt / install.py)", name=name), deps))
     return name, steps
 
@@ -1635,7 +1639,7 @@ def build_plan(merged, paths, manifest, update=False):
     missing_specs = [s for s in specs if not marker("pip", "spec", s).exists()]
     for spec, profile in specs.items():
         status.append(("pip", spec, spec in missing_specs, profile, None, pip_link(spec)))
-    to_install = list(specs) if update else missing_specs
+    to_install = [] if SKIP_DEPS else list(specs) if update else missing_specs
     if to_install:
         def install_specs():
             pip_install((["--upgrade"] if update else []) + to_install)
@@ -2119,6 +2123,8 @@ def run_steps(steps, manifest, jobs, finished):
 
 
 def cmd_sync(profiles, args):
+    global SKIP_DEPS
+    SKIP_DEPS = SKIP_DEPS or args.no_deps
     names = split_names(args.profiles or os.environ.get("COMFY_PROFILES"))
     if not names:
         print(">> " + t("No profile requested (argument or COMFY_PROFILES), nothing to do."))
@@ -2135,6 +2141,9 @@ def cmd_sync(profiles, args):
 
     print(">> " + t("Profiles: {names} — {n} action(s) to do", names=", ".join(names), n=len(steps)))
     print(">> " + t("Models -> {path}", path=paths.models))
+    if SKIP_DEPS:
+        print(">> " + t("Python dependencies (requirements.txt, install.py, pip) skipped: the "
+                        "next sync run by ComfyUI's Python installs them."))
     if not steps:
         return 0
     if args.dry_run:
@@ -2983,6 +2992,9 @@ def main():
                              "at the source"))
     sync.add_argument("--jobs", type=int, choices=range(1, MAX_JOBS + 1), metavar="N",
                       help=t("files downloaded at a time (default: jobs setting, see settings)"))
+    sync.add_argument("--no-deps", action="store_true",
+                      help=t("skip the Python dependencies (requirements.txt, install.py, pip), "
+                             "e.g. to fill a volume from a container without ComfyUI"))
     adopt = sub.add_parser("adopt", help=t("take over what is already present for profiles "
                                            "(uninstall can then remove it)"))
     adopt.add_argument("profiles")
